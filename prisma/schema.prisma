@@ -1,0 +1,258 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Auth (NextAuth) ──────────────────────────────────────────────────────────
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ─── Core User ────────────────────────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  phoneNumber       String?            @unique
+  phoneVerified     Boolean            @default(false)
+  phoneVerifyCode   String?
+  phoneVerifyExpiry DateTime?
+
+  onboardingStep OnboardingStep @default(PROFILE)
+  onboardingDone Boolean        @default(false)
+
+  stripeCustomerId   String?            @unique
+  subscriptionId     String?            @unique
+  subscriptionStatus SubscriptionStatus @default(FREE)
+  subscriptionTier   SubscriptionTier   @default(FREE)
+  subscriptionEnd    DateTime?
+
+  incognitoMode       Boolean @default(false)
+  gatekeepingEnabled  Boolean @default(false)
+
+  accounts    Account[]
+  sessions    Session[]
+  profile     Profile?
+  personality PersonalityResult?
+  values      UserValues?
+
+  sentLikes     Match[] @relation("SentLikes")
+  receivedLikes Match[] @relation("ReceivedLikes")
+
+  sentMessages Message[] @relation("SentMessages")
+
+  gatekeepingCriteria GatekeepingCriteria?
+  Conversation1       Conversation[]       @relation("User1")
+  Conversation2       Conversation[]       @relation("User2")
+}
+
+enum OnboardingStep {
+  PROFILE
+  PERSONALITY
+  VALUES
+  PHONE
+  DONE
+}
+
+enum SubscriptionStatus {
+  FREE
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+enum SubscriptionTier {
+  FREE
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+// ─── Profile ──────────────────────────────────────────────────────────────────
+
+model Profile {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName  String
+  birthDate    DateTime
+  gender       Gender
+  interestedIn Gender[]
+  bio          String?  @db.Text
+  location     String?
+  occupation   String?
+  photos       String[]
+  ageMin       Int      @default(18)
+  ageMax       Int      @default(99)
+  maxDistance  Int      @default(100)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  NON_BINARY
+  OTHER
+}
+
+// ─── Big Five Personality ─────────────────────────────────────────────────────
+
+model PersonalityResult {
+  id                String @id @default(cuid())
+  userId            String @unique
+  user              User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  openness          Float
+  conscientiousness Float
+  extraversion      Float
+  agreeableness     Float
+  neuroticism       Float
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+// ─── Core Values ─────────────────────────────────────────────────────────────
+
+model UserValues {
+  id                       String           @id @default(cuid())
+  userId                   String           @unique
+  user                     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyOriented           Int              @default(3)
+  careerAmbitious          Int              @default(3)
+  adventurous              Int              @default(3)
+  spiritual                Int              @default(3)
+  environmentallyConscious Int              @default(3)
+  communityFocused         Int              @default(3)
+  creativeExpressive       Int              @default(3)
+  financialSecurity        Int              @default(3)
+  personalGrowth           Int              @default(3)
+  socialJustice            Int              @default(3)
+  wantsChildren            WantsChildren    @default(UNDECIDED)
+  relationshipGoal         RelationshipGoal @default(LONG_TERM)
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
+}
+
+enum WantsChildren {
+  YES
+  NO
+  OPEN
+  UNDECIDED
+}
+
+enum RelationshipGoal {
+  LONG_TERM
+  MARRIAGE
+  CASUAL
+  FRIENDSHIP
+  UNSURE
+}
+
+// ─── Gatekeeping ──────────────────────────────────────────────────────────────
+
+model GatekeepingCriteria {
+  id               String  @id @default(cuid())
+  userId           String  @unique
+  user             User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  minAge           Int?
+  maxAge           Int?
+  mustHavePhoto    Boolean @default(false)
+  mustBeVerified   Boolean @default(false)
+  minCompatibility Float?
+}
+
+// ─── Matching ────────────────────────────────────────────────────────────────
+
+model Match {
+  id         String      @id @default(cuid())
+  senderId   String
+  receiverId String
+  status     MatchStatus @default(PENDING)
+  score      Float?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  sender     User        @relation("SentLikes", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User        @relation("ReceivedLikes", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, receiverId])
+}
+
+enum MatchStatus {
+  PENDING
+  MATCHED
+  REJECTED
+}
+
+// ─── Conversations & Messages ─────────────────────────────────────────────────
+
+model Conversation {
+  id        String    @id @default(cuid())
+  user1Id   String
+  user2Id   String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  user1     User      @relation("User1", fields: [user1Id], references: [id], onDelete: Cascade)
+  user2     User      @relation("User2", fields: [user2Id], references: [id], onDelete: Cascade)
+  messages  Message[]
+
+  @@unique([user1Id, user2Id])
+}
+
+model Message {
+  id             String      @id @default(cuid())
+  conversationId String
+  senderId       String
+  type           MessageType @default(TEXT)
+  content        String      @db.Text
+  read           Boolean     @default(false)
+  createdAt      DateTime    @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+}
+
+enum MessageType {
+  TEXT
+  GIF
+  MUSIC_LINK
+  ICEBREAKER
+}
